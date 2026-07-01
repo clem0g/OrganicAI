@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OrganicAI — Provenance Guard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0a0c0e;
+    --surface: #14171a;
+    --surface-2: #1b1f23;
+    --border: #262b30;
+    --border-glow: rgba(0, 230, 118, 0.35);
+    --text: #e6e9ec;
+    --text-dim: #8b949e;
+    --green: #00e676;
+    --green-2: #1de9b6;
+    --green-glow: rgba(0, 230, 118, 0.22);
+    --amber: #ffb74d;
+    --amber-glow: rgba(255, 183, 77, 0.18);
+    --gray: #78828c;
+    --radius: 18px;
+    --radius-sm: 12px;
+    --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ambient green glow in the corner — quiet atmosphere */
+  body::before {
+    content: "";
+    position: fixed;
+    top: -25%; left: -10%;
+    width: 55vw; height: 55vw;
+    background: radial-gradient(circle, var(--green-glow), transparent 62%);
+    pointer-events: none;
+    z-index: 0;
+    filter: blur(20px);
+  }
+
+  .app { display: flex; min-height: 100vh; position: relative; z-index: 1; }
+
+  /* ---------------- Sidebar ---------------- */
+  .sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--border);
+    padding: 26px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    background: rgba(14, 17, 20, 0.6);
+    backdrop-filter: blur(8px);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 11px;
+    padding: 4px 10px 22px;
+  }
+  .brand .mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--green), var(--green-2));
+    display: grid; place-items: center;
+    color: #04160c; font-weight: 700; font-size: 18px;
+    box-shadow: 0 0 20px var(--green-glow);
+  }
+  .brand .name { font-weight: 700; font-size: 17px; letter-spacing: -0.2px; }
+  .brand .name span { color: var(--green); }
+
+  .nav-item {
+    display: flex; align-items: center; gap: 13px;
+    padding: 11px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 14.5px; font-weight: 500;
+    border: 1px solid transparent;
+    transition: background .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease);
+    user-select: none;
+  }
+  .nav-item svg { width: 19px; height: 19px; stroke-width: 1.9; flex-shrink: 0; }
+  .nav-item:hover { color: var(--text); background: var(--surface); }
+  .nav-item.active {
+    color: var(--green);
+    background: linear-gradient(90deg, rgba(0,230,118,0.10), transparent);
+    border-color: var(--border-glow);
+  }
+  .sidebar .foot {
+    margin-top: auto;
+    font-size: 12px; color: var(--text-dim);
+    padding: 12px 12px 2px;
+    line-height: 1.6;
+  }
+
+  /* ---------------- Main ---------------- */
+  .main {
+    flex: 1;
+    padding: 40px clamp(20px, 6vw, 72px);
+    max-width: 900px;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .topbar {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 16px; margin-bottom: 30px;
+  }
+  h1.page-title {
+    font-size: 27px; font-weight: 700; letter-spacing: -0.6px;
+  }
+  .page-sub { color: var(--text-dim); font-size: 14.5px; margin-top: 5px; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 7px 13px; border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12.5px; font-weight: 500; color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gray); }
+  .status-pill.live .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .status-pill.degraded .dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+
+  /* views */
+  .view { display: none; animation: fadeUp .4s var(--ease); }
+  .view.active { display: block; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  /* ---------------- Input card ---------------- */
+  .composer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px;
+    transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  .composer:focus-within {
+    border-color: var(--border-glow);
+    box-shadow: 0 0 0 4px rgba(0,230,118,0.06), 0 0 30px rgba(0,230,118,0.05);
+  }
+  textarea#text {
+    width: 100%;
+    min-height: 150px;
+    resize: vertical;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.6;
+    padding: 14px 16px;
+  }
+  textarea#text::placeholder { color: #5b636c; }
+  .composer-bar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 8px 8px 16px;
+    border-top: 1px solid var(--border);
+  }
+  .creator-field {
+    display: flex; align-items: center; gap: 8px;
+    color: var(--text-dim); font-size: 13px; flex: 1;
+  }
+  .creator-field input {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 8px 12px;
+    font-size: 13px; font-family: var(--mono);
+    outline: none; width: 180px;
+    transition: border-color .18s var(--ease);
+  }
+  .creator-field input:focus { border-color: var(--border-glow); }
+
+  .btn {
+    font-family: var(--sans); font-weight: 600; font-size: 14px;
+    border: none; border-radius: 11px; cursor: pointer;
+    padding: 11px 20px;
+    transition: transform .12s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease), opacity .2s;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--green), var(--green-2));
+    color: #04160c;
+    box-shadow: 0 4px 20px var(--green-glow);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 26px var(--green-glow); }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+  .btn-ghost {
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover { border-color: var(--border-glow); color: var(--green); }
+
+  .quick-fills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .chip {
+    font-size: 12.5px; color: var(--text-dim);
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 7px 13px; border-radius: 999px; cursor: pointer;
+    transition: all .16s var(--ease);
+  }
+  .chip:hover { color: var(--green); border-color: var(--border-glow); }
+
+  /* ---------------- Result ---------------- */
+  #result { margin-top: 26px; }
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    animation: fadeUp .5s var(--ease);
+  }
+  .verdict-head { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
+  .verdict-icon {
+    font-size: 30px; width: 58px; height: 58px; border-radius: 15px;
+    display: grid; place-items: center; flex-shrink: 0;
+    background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .verdict-title { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; }
+  .verdict-conf { color: var(--text-dim); font-size: 14px; margin-top: 2px; }
+  .verdict-conf b { font-family: var(--mono); color: var(--text); }
+
+  /* signature: Human <-> AI spectrum */
+  .spectrum { margin: 26px 0 22px; }
+  .spectrum-track {
+    position: relative; height: 12px; border-radius: 999px;
+    background: linear-gradient(90deg, #0f6b3d 0%, #2b3138 48%, #7a5320 100%);
+    border: 1px solid var(--border);
+  }
+  .spectrum-fill-glow { position: absolute; inset: 0; border-radius: 999px; opacity: .5; }
+  .spectrum-marker {
+    position: absolute; top: 50%; left: 50%;
+    width: 4px; height: 30px; border-radius: 4px;
+    background: var(--text);
+    transform: translate(-50%, -50%);
+    transition: left 1s var(--ease), background .6s var(--ease), box-shadow .6s var(--ease);
+    box-shadow: 0 0 14px rgba(255,255,255,.5);
+  }
+  .spectrum-scale {
+    display: flex; justify-content: space-between;
+    margin-top: 11px; font-size: 12px; color: var(--text-dim);
+    font-weight: 500;
+  }
+  .spectrum-scale .left { color: var(--green); }
+  .spectrum-scale .right { color: var(--amber); }
+
+  .label-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--green);
+    border-radius: 10px;
+    padding: 15px 17px;
+    font-size: 14.5px; line-height: 1.62;
+    color: var(--text);
+    margin-bottom: 22px;
+  }
+  .label-box.ai { border-left-color: var(--amber); }
+  .label-box.uncertain { border-left-color: var(--gray); }
+  .label-box .cap {
+    display: block; font-size: 11px; letter-spacing: .6px; text-transform: uppercase;
+    color: var(--text-dim); margin-bottom: 6px; font-weight: 600;
+  }
+
+  .signals-title, .section-cap {
+    font-size: 11px; letter-spacing: .8px; text-transform: uppercase;
+    color: var(--text-dim); font-weight: 600; margin-bottom: 14px;
+  }
+  .signal-row { margin-bottom: 15px; }
+  .signal-row .head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 6px; font-size: 13.5px;
+  }
+  .signal-row .head .name { font-weight: 500; }
+  .signal-row .head .name small { color: var(--text-dim); font-weight: 400; margin-left: 6px; }
+  .signal-row .head .val { font-family: var(--mono); font-size: 13px; color: var(--green); }
+  .signal-row .head .val.off { color: var(--text-dim); }
+  .bar-track { height: 7px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .bar-fill {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, var(--green), var(--green-2));
+    border-radius: 999px;
+    transition: width .9s var(--ease);
+  }
+
+  .meta-row {
+    display: flex; gap: 18px; flex-wrap: wrap;
+    margin: 22px 0 4px; padding-top: 18px; border-top: 1px solid var(--border);
+    font-size: 12.5px; color: var(--text-dim);
+  }
+  .meta-row b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+
+  .result-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+
+  .provenance {
+    margin-top: 16px; padding: 13px 16px;
+    background: rgba(0,230,118,0.07); border: 1px solid var(--border-glow);
+    border-radius: 10px; font-size: 13.5px; color: var(--green);
+    display: flex; align-items: center; gap: 10px; font-weight: 500;
+  }
+
+  /* appeal inline panel */
+  .appeal-panel {
+    margin-top: 16px; padding: 18px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px;
+    display: none; animation: fadeUp .3s var(--ease);
+  }
+  .appeal-panel.open { display: block; }
+  .appeal-panel textarea {
+    width: 100%; min-height: 80px; resize: vertical;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 9px; color: var(--text); padding: 11px 13px;
+    font-family: var(--sans); font-size: 14px; outline: none; margin: 10px 0;
+  }
+  .appeal-panel textarea:focus { border-color: var(--border-glow); }
+
+  /* ---------------- History / Stats / Verify ---------------- */
+  .log-entry {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 13px; padding: 16px 18px; margin-bottom: 12px;
+    display: flex; align-items: center; gap: 16px;
+    transition: border-color .18s var(--ease);
+  }
+  .log-entry:hover { border-color: var(--border-glow); }
+  .log-badge {
+    font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+    text-transform: uppercase; letter-spacing: .4px; flex-shrink: 0;
+  }
+  .log-badge.classified { background: rgba(0,230,118,.12); color: var(--green); }
+  .log-badge.appealed { background: rgba(255,183,77,.14); color: var(--amber); }
+  .log-body { flex: 1; min-width: 0; }
+  .log-attr { font-weight: 600; font-size: 14.5px; }
+  .log-attr .conf { font-family: var(--mono); color: var(--text-dim); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .log-sub { font-size: 12.5px; color: var(--text-dim); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .log-reason { font-size: 13px; color: var(--amber); margin-top: 6px; font-style: italic; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px;
+  }
+  .stat-num { font-family: var(--mono); font-size: 30px; font-weight: 600; color: var(--green); letter-spacing: -1px; }
+  .stat-lbl { color: var(--text-dim); font-size: 13px; margin-top: 4px; }
+  .breakdown { margin-top: 20px; }
+
+  .verify-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 28px; max-width: 560px;
+  }
+  .verify-card p { color: var(--text-dim); font-size: 14px; margin-bottom: 18px; }
+  .verify-card label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 7px; }
+  .verify-card input[type=text] {
+    width: 100%; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; color: var(--text); padding: 11px 14px; font-family: var(--mono);
+    font-size: 14px; outline: none; margin-bottom: 18px;
+  }
+  .verify-card input:focus { border-color: var(--border-glow); }
+  .attest {
+    display: flex; gap: 11px; align-items: flex-start;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px; margin-bottom: 20px; cursor: pointer;
+    font-size: 13.5px; line-height: 1.5;
+  }
+  .attest input { margin-top: 3px; accent-color: var(--green); width: 16px; height: 16px; }
+
+  .empty {
+    text-align: center; padding: 56px 20px; color: var(--text-dim);
+    border: 1px dashed var(--border); border-radius: var(--radius);
+  }
+  .empty .big { font-size: 30px; margin-bottom: 12px; }
+
+  /* toast */
+  #toast {
+    position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--surface-2); border: 1px solid var(--border-glow);
+    color: var(--text); padding: 13px 20px; border-radius: 12px;
+    font-size: 14px; opacity: 0; pointer-events: none;
+    transition: opacity .3s var(--ease), transform .3s var(--ease);
+    z-index: 50; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* loading dots */
+  .loading { display: inline-flex; gap: 5px; align-items: center; }
+  .loading span {
+    width: 7px; height: 7px; border-radius: 50%; background: #04160c;
+    animation: bounce 1s infinite var(--ease);
+  }
+  .loading span:nth-child(2) { animation-delay: .15s; }
+  .loading span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%,100%{transform:translateY(0);opacity:.5} 50%{transform:translateY(-5px);opacity:1} }
+
+  @media (max-width: 720px) {
+    .sidebar { position: fixed; z-index: 40; transform: translateX(-100%); transition: transform .3s var(--ease); }
+    .sidebar.open { transform: none; }
+    .main { padding: 24px 18px; }
+    .creator-field input { width: 130px; }
+    .menu-btn { display: grid !important; }
+  }
+  .menu-btn { display: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="mark">O</div>
+      <div class="name">Organic<span>AI</span></div>
+    </div>
+    <div class="nav-item active" data-view="analyze">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3v18M3 12h18" stroke-linecap="round"/><circle cx="12" cy="12" r="9"/></svg>
+      Analyze
+    </div>
+    <div class="nav-item" data-view="history">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12a9 9 0 1 0 3-6.7M3 5v4h4M12 8v4l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      History
+    </div>
+    <div class="nav-item" data-view="stats">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke-linecap="round"/></svg>
+      Insights
+    </div>
+    <div class="nav-item" data-view="verify">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Verify human
+    </div>
+    <div class="foot">
+      OrganicAI tells you what is<br/>human and what is AI.
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title" id="pageTitle">Analyze authorship</h1>
+        <div class="page-sub" id="pageSub">Paste any text and OrganicAI estimates whether a person or an AI wrote it.</div>
+      </div>
+      <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">checking…</span></div>
+    </div>
+
+    <!-- ANALYZE -->
+    <section class="view active" id="view-analyze">
+      <div class="composer">
+        <textarea id="text" placeholder="Paste a poem, a paragraph, a blog post… anything you want checked for AI authorship."></textarea>
+        <div class="composer-bar">
+          <div class="creator-field">
+            <span>Creator&nbsp;ID</span>
+            <input id="creator" type="text" value="demo-creator" />
+          </div>
+          <button class="btn btn-primary" id="analyzeBtn" onclick="analyze()">Analyze</button>
+        </div>
+      </div>
+      <div class="quick-fills">
+        <span style="color:var(--text-dim);font-size:12.5px;align-self:center;">Try an example:</span>
+        <div class="chip" onclick="fillExample('ai')">AI-style paragraph</div>
+        <div class="chip" onclick="fillExample('human')">Casual human note</div>
+        <div class="chip" onclick="fillExample('formal')">Formal human writing</div>
+      </div>
+      <div id="result"></div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="view" id="view-history">
+      <div id="logList"><div class="empty"><div class="big">◷</div>Loading the audit log…</div></div>
+    </section>
+
+    <!-- STATS -->
+    <section class="view" id="view-stats">
+      <div id="statsBody"><div class="empty"><div class="big">▤</div>Loading insights…</div></div>
+    </section>
+
+    <!-- VERIFY -->
+    <section class="view" id="view-verify">
+      <div class="verify-card">
+        <p>Earn a <b style="color:var(--green)">Verified Human</b> badge. In a real platform this would be an identity or liveness check; here you attest to your authorship. Once verified, your future submissions carry the badge.</p>
+        <label>Creator ID</label>
+        <input type="text" id="verifyCreator" value="demo-creator" />
+        <label class="attest">
+          <input type="checkbox" id="attestBox" />
+          <span>I am a human and this is my original work.</span>
+        </label>
+        <button class="btn btn-primary" onclick="verify()">Verify me</button>
+        <div id="verifyResult" style="margin-top:18px"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  const EXAMPLES = {
+    ai: "Artificial intelligence represents a transformative paradigm shift in modern society. It is important to note that while the benefits of AI are numerous, it is equally essential to consider the ethical implications. Furthermore, stakeholders across various sectors must collaborate to ensure responsible deployment.",
+    human: "ok so i finally tried that new ramen place downtown and honestly? underwhelming. the broth was fine but they put WAY too much sodium in it and i was thirsty for like three hours after. probably won't go back unless someone drags me there",
+    formal: "The relationship between monetary policy and asset price inflation has been extensively studied in the literature. Central banks face a fundamental tension between their mandate for price stability and the unintended consequences of prolonged low interest rates on equity and real estate valuations."
+  };
+  const TITLES = {
+    analyze: ["Analyze authorship", "Paste any text and OrganicAI estimates whether a person or an AI wrote it."],
+    history: ["Audit log", "Every classification and appeal, newest first. This is the tamper-evident record."],
+    stats: ["Insights", "How the detector is behaving across everything it has seen."],
+    verify: ["Verify human", "Give a creator a Verified Human credential."]
+  };
+
+  let lastContentId = null;
+
+  // ---- navigation ----
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.addEventListener('click', () => {
+      const view = item.dataset.view;
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      item.classList.add('active');
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-' + view).classList.add('active');
+      document.getElementById('pageTitle').textContent = TITLES[view][0];
+      document.getElementById('pageSub').textContent = TITLES[view][1];
+      if (view === 'history') loadHistory();
+      if (view === 'stats') loadStats();
+    });
+  });
+
+  function fillExample(k) {
+    document.getElementById('text').value = EXAMPLES[k];
+    document.getElementById('text').focus();
+  }
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._t);
+    t._t = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  // ---- status pill ----
+  async function checkStatus() {
+    try {
+      const r = await fetch('/health');
+      const d = await r.json();
+      const pill = document.getElementById('statusPill');
+      const txt = document.getElementById('statusText');
+      if (d.groq_configured) {
+        pill.className = 'status-pill live';
+        txt.textContent = 'All 3 signals active';
+      } else {
+        pill.className = 'status-pill degraded';
+        txt.textContent = '2-signal mode (no Groq key)';
+      }
+    } catch (e) {
+      document.getElementById('statusPill').className = 'status-pill degraded';
+      document.getElementById('statusText').textContent = 'server offline';
+    }
+  }
+
+  // ---- analyze ----
+  async function analyze() {
+    const text = document.getElementById('text').value.trim();
+    const creator = document.getElementById('creator').value.trim() || 'demo-creator';
+    if (!text) { toast('Type or paste some text first.'); return; }
+
+    const btn = document.getElementById('analyzeBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="loading"><span></span><span></span><span></span></span>';
+
+    try {
+      const r = await fetch('/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, creator_id: creator })
+      });
+      const d = await r.json();
+      if (!r.ok) { toast(d.error || 'Something went wrong.'); return; }
+      renderResult(d);
+    } catch (e) {
+      document.getElementById('result').innerHTML =
+        '<div class="empty"><div class="big">⚠</div>Can\'t reach the detector. Is the server running?<br/><span style="font-family:var(--mono);color:var(--green)">python app.py</span></div>';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Analyze';
+    }
+  }
+
+  function renderResult(d) {
+    lastContentId = d.content_id;
+    const conf = d.confidence;                 // P(AI), 0..1
+    const pct = Math.round(conf * 100);
+    const attr = d.attribution;
+    const det = d.label_details || {};
+    const cls = attr === 'likely_ai' ? 'ai' : (attr === 'likely_human' ? 'human' : 'uncertain');
+    const markerColor = attr === 'likely_ai' ? 'var(--amber)' : (attr === 'likely_human' ? 'var(--green)' : 'var(--gray)');
+
+    const s = d.signals || {};
+    const llm = s.llm_score;
+    const degraded = d.scoring && d.scoring.degraded_mode;
+
+    const sig = (name, sub, val) => {
+      const off = (val === null || val === undefined);
+      const w = off ? 0 : Math.round(val * 100);
+      return `<div class="signal-row">
+        <div class="head"><span class="name">${name}<small>${sub}</small></span>
+        <span class="val ${off?'off':''}">${off ? 'offline' : (val).toFixed(2)}</span></div>
+        <div class="bar-track"><div class="bar-fill" data-w="${w}"></div></div></div>`;
+    };
+
+    const prov = d.provenance ? `<div class="provenance">✓ ${d.provenance.badge.replace('✓ ','')}</div>` : '';
+
+    document.getElementById('result').innerHTML = `
+      <div class="result-card">
+        <div class="verdict-head">
+          <div class="verdict-icon">${det.icon || '❓'}</div>
+          <div>
+            <div class="verdict-title">${det.headline || 'Result'}</div>
+            <div class="verdict-conf"><b>${pct}%</b> estimated AI-likelihood · confidence: ${det.confidence_level || '—'}</div>
+          </div>
+        </div>
+
+        <div class="spectrum">
+          <div class="spectrum-track">
+            <div class="spectrum-marker" id="marker" style="background:${markerColor}"></div>
+          </div>
+          <div class="spectrum-scale"><span class="left">◀ Human</span><span>Uncertain</span><span class="right">AI ▶</span></div>
+        </div>
+
+        <div class="label-box ${cls}">
+          <span class="cap">What the reader sees</span>
+          ${d.label}
+        </div>
+
+        <div class="signals-title">Signal breakdown ${degraded ? '· 2-signal mode' : ''}</div>
+        ${sig('LLM semantic', 'Groq — meaning &amp; voice', llm)}
+        ${sig('Stylometric', 'sentence rhythm &amp; structure', s.stylometric_score)}
+        ${sig('Lexical', 'word choice &amp; register', s.lexical_score)}
+
+        <div class="meta-row">
+          <span>Words: <b>${d.scoring ? d.scoring.word_count : '—'}</b></span>
+          <span>Content ID: <b>${(d.content_id||'').slice(0,8)}</b></span>
+          <span>Status: <b>${d.status}</b></span>
+        </div>
+
+        ${prov}
+
+        <div class="result-actions">
+          <button class="btn btn-ghost" onclick="toggleAppeal()">Appeal this result</button>
+        </div>
+
+        <div class="appeal-panel" id="appealPanel">
+          <div style="font-size:13px;color:var(--text-dim)">Tell us why you believe this classification is wrong. This logs your appeal alongside the original decision and marks it for human review.</div>
+          <textarea id="appealText" placeholder="e.g. I wrote this myself. English is my second language, so my style is more formal."></textarea>
+          <button class="btn btn-primary" onclick="submitAppeal()">Submit appeal</button>
+        </div>
+      </div>`;
+
+    // animate spectrum marker + bars after paint
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const m = document.getElementById('marker');
+        if (m) m.style.left = pct + '%';
+        document.querySelectorAll('.bar-fill').forEach(b => { b.style.width = b.dataset.w + '%'; });
+      }, 60);
+    });
+  }
+
+  function toggleAppeal() {
+    document.getElementById('appealPanel').classList.toggle('open');
+  }
+
+  async function submitAppeal() {
+    const reasoning = document.getElementById('appealText').value.trim();
+    if (!reasoning) { toast('Add a reason for your appeal.'); return; }
+    if (!lastContentId) { toast('Analyze something first.'); return; }
+    try {
+      const r = await fetch('/appeal', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content_id: lastContentId, creator_reasoning: reasoning })
+      });
+      const d = await r.json();
+      if (!r.ok) { toast(d.error || 'Appeal failed.'); return; }
+      document.getElementById('appealPanel').innerHTML =
+        '<div style="color:var(--green);font-weight:500">✓ Appeal received. Status is now <b>under review</b> — a human moderator will look at it. See it in the Audit log.</div>';
+      toast('Appeal filed — status set to under review.');
+    } catch (e) { toast('Can\'t reach the server.'); }
+  }
+
+  // ---- history ----
+  async function loadHistory() {
+    const box = document.getElementById('logList');
+    try {
+      const r = await fetch('/log');
+      const d = await r.json();
+      if (!d.entries || !d.entries.length) {
+        box.innerHTML = '<div class="empty"><div class="big">◷</div>No decisions yet.<br/>Analyze some text and it will appear here.</div>';
+        return;
+      }
+      box.innerHTML = d.entries.map(e => {
+        const pct = Math.round((e.confidence || 0) * 100);
+        const reason = e.appeal_reasoning ? `<div class="log-reason">“${e.appeal_reasoning}”</div>` : '';
+        return `<div class="log-entry">
+          <span class="log-badge ${e.event_type}">${e.event_type}</span>
+          <div class="log-body">
+            <div class="log-attr">${e.attribution} <span class="conf">${pct}% AI-likelihood</span></div>
+            <div class="log-sub">${e.timestamp} · status: ${e.status} · id ${(e.content_id||'').slice(0,8)}</div>
+            ${reason}
+          </div>
+        </div>`;
+      }).join('');
+    } catch (e) {
+      box.innerHTML = '<div class="empty"><div class="big">⚠</div>Can\'t reach the server.</div>';
+    }
+  }
+
+  // ---- stats ----
+  async function loadStats() {
+    const box = document.getElementById('statsBody');
+    try {
+      const r = await fetch('/stats');
+      const d = await r.json();
+      const b = d.attribution_breakdown || {};
+      box.innerHTML = `
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-num">${d.total_submissions}</div><div class="stat-lbl">Total submissions</div></div>
+          <div class="stat-card"><div class="stat-num">${d.total_appeals}</div><div class="stat-lbl">Appeals filed</div></div>
+          <div class="stat-card"><div class="stat-num">${Math.round((d.appeal_rate||0)*100)}%</div><div class="stat-lbl">Appeal rate</div></div>
+          <div class="stat-card"><div class="stat-num">${d.average_confidence !== null ? Math.round(d.average_confidence*100)+'%' : '—'}</div><div class="stat-lbl">Avg AI-likelihood</div></div>
+          <div class="stat-card"><div class="stat-num">${d.verified_creators}</div><div class="stat-lbl">Verified humans</div></div>
+        </div>
+        <div class="breakdown">
+          <div class="section-cap">Attribution breakdown</div>
+          ${['likely_human','uncertain','likely_ai'].map(k => {
+            const v = b[k] || 0;
+            const total = d.total_submissions || 1;
+            const w = Math.round(v/total*100);
+            return `<div class="signal-row"><div class="head"><span class="name">${k}</span><span class="val">${v}</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div></div>`;
+          }).join('')}
+        </div>`;
+    } catch (e) {
+      box.innerHTML = '<div class="empty"><div class="big">⚠</div>Can\'t reach the server.</div>';
+    }
+  }
+
+  // ---- verify ----
+  async function verify() {
+    const creator = document.getElementById('verifyCreator').value.trim();
+    const box = document.getElementById('attestBox');
+    const out = document.getElementById('verifyResult');
+    if (!creator) { toast('Enter a creator ID.'); return; }
+    if (!box.checked) { toast('Check the attestation box to continue.'); return; }
+    try {
+      const r = await fetch('/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ creator_id: creator, attestation: 'I am a human and this is my original work' })
+      });
+      const d = await r.json();
+      if (!r.ok) { toast(d.error || 'Verification failed.'); return; }
+      out.innerHTML = `<div class="provenance">✓ Verified Human Creator · <span style="font-family:var(--mono)">${d.certificate_id}</span></div>
+        <div style="font-size:13px;color:var(--text-dim);margin-top:10px">Now analyze text as <b style="color:var(--text)">${creator}</b> — the result will carry this badge.</div>`;
+      toast('Certificate issued.');
+    } catch (e) { toast('Can\'t reach the server.'); }
+  }
+
+  // init
+  checkStatus();
+</script>
+</body>
+</html>

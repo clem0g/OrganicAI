@@ -1,0 +1,12 @@
+# Secrets — NEVER commit your real key
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# SQLite database (created at runtime)
+*.db
+provenance.db
